@@ -272,5 +272,5 @@ function co() {
     codex --yolo $@
 }
 function astra() {
-    codex --yolo -m gpt-6-astra -c 'model_reasoning_effort="medium"' --no-daemon $@
+    codex --yolo -p astra --no-daemon $@
 }
