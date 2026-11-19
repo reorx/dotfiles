@@ -88,7 +88,9 @@ cp "$(readlink ~/.claude/settings.json)" ~/.claude/settings.json.bak-20261103
 ```zsh
 function cl() {
     # SessionEnd hook 给 cln 用（2026-11-19 加入，见 kb/sessions/2026-11-19-cln-transcript-handoff.md），-p 时不带
-    local hook="mkdir -p … && jq -r '[(now | floor), .session_id, .reason, .cwd, .transcript_path] | @tsv' >> $CL_SESSION_LOG"
+    local term
+    term=$(tty 2>/dev/null) || term=
+    local hook="mkdir -p … && jq -r --arg tty '$term' '[(now | floor), .session_id, .reason, .cwd, .transcript_path, $tty] | @tsv' >> $CL_SESSION_LOG"
     (( ${@[(Ie)-p]} || ${@[(Ie)--print]} )) && hook=
     local settings
     settings=$(jq -nc --arg hook "$hook" --arg ai_skills "$CLAUDE_AI_SKILLS" '
@@ -388,7 +390,7 @@ cc-probe --via 'with-artifact cl' --expect-present Artifact --expect-absent Sche
 
 另外，`cl` 固定加 `--dangerously-skip-permissions`。`DEBUG_CL=1` 会打印最终参数。前缀可以叠加使用，比如 `with-artifact with-loop clr`。
 
-2026-11-19 起，`cl`（`-p` 除外）还带一个 SessionEnd hook，会话退出时往 `~/.local/state/claude-code/sessions.tsv` 记一行，供 `cln` 找上一个会话。它不增加请求里的 token。经过见 [cln session](../sessions/2026-11-19-cln-transcript-handoff.md)。
+2026-11-19 起，`cl`（`-p` 除外）还带一个 SessionEnd hook，会话退出时往 `~/.local/state/claude-code/sessions.tsv` 记一行（含启动时的 tty），供 `cln` 找本终端上一个会话。它不增加请求里的 token。经过见 [cln session](../sessions/2026-11-19-cln-transcript-handoff.md)。
 
 ### 9.4 有意保留或没有采用的
 

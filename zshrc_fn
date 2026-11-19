@@ -209,13 +209,15 @@ function echo-server() {
 # 多个 --settings 只有最后一个生效，所以调用方自带的内联 JSON 用 jq 深度合并成一个；
 # 多个 --disallowedTools 会累加，调用方可以照常再传。
 # cl 还带一个 SessionEnd hook：会话退出（包括 /clear）时，往 CL_SESSION_LOG 追加一行
-# “时间、会话 ID、退出原因、cwd、记录文件路径”，cln 靠它找上一个会话。
+# “时间、会话 ID、退出原因、cwd、记录文件路径、启动 cl 的终端（tty）”，cln 靠它找上一个会话。
 # -p/--print 是脚本调用（比如 cc-probe --via cl），不记。
 # DEBUG_CL=1 cl … 会先打印 Artifact 状态、最终的 settings 和其余参数。
 # 详见 kb/notes/2026-11-03-claude-code-lean-settings-plan.md
 : ${CL_SESSION_LOG:=${XDG_STATE_HOME:-$HOME/.local/state}/claude-code/sessions.tsv}
 function cl() {
-    local hook="mkdir -p ${(q)CL_SESSION_LOG:h} && jq -r '[(now | floor), .session_id, .reason, .cwd, .transcript_path] | @tsv' >> ${(q)CL_SESSION_LOG}"
+    local term
+    term=$(tty 2>/dev/null) || term=
+    local hook="mkdir -p ${(q)CL_SESSION_LOG:h} && jq -r --arg tty ${(qq)term} '[(now | floor), .session_id, .reason, .cwd, .transcript_path, \$tty] | @tsv' >> ${(q)CL_SESSION_LOG}"
     (( ${@[(Ie)-p]} || ${@[(Ie)--print]} )) && hook=
     local settings
     settings=$(jq -nc --arg hook "$hook" --arg ai_skills "$CLAUDE_AI_SKILLS" '
@@ -276,7 +278,9 @@ function clr() {
 
 # cln [会话 ID] [cl 参数…]：开一个新会话，接着之前某个会话的工作做。
 # 把 asm transcript 导出的精简记录放进首条消息，新会话先复述进展，再等指示。
-# 不传 ID 时，取当前项目最近一次退出、并且留下了记录文件的会话（来自 cl 的 SessionEnd 记录）。
+# 不传 ID 时，取当前项目里本终端最近一次退出、并且留下了记录文件的会话（来自 cl 的 SessionEnd 记录）；
+# 本终端没有时，退回当前项目里任意终端最近的一个。按终端区分，是为了不被同项目其他 pane
+# 在这期间退出或 /clear 的会话抢走。
 # 实测（2.1.327）："!命令" 作为启动参数传入时不会进入 bash 模式，会当成普通文本发给模型；
 # SessionStart hook 的输出超过约 10KB 时，模型只能看到 2KB 预览。所以记录直接放进首条消息。
 function cln() {
@@ -299,19 +303,29 @@ $transcript
     cl "$prompt" "$@"
 }
 
-# 从 CL_SESSION_LOG 里倒着找：属于当前项目（看记录文件所在的项目目录，不看退出时的 cwd），
-# 且记录文件还在的第一个会话
+# 从 CL_SESSION_LOG 里倒着找属于当前项目（看记录文件所在的项目目录，不看退出时的 cwd）、
+# 且记录文件还在的会话：同一终端的第一个优先，没有就用不限终端的第一个
 function _cln_last_session() {
     local project=${PWD//[^a-zA-Z0-9]/-}
+    local term
+    term=$(tty 2>/dev/null) || term=
     local -a lines fields
     [[ -r "$CL_SESSION_LOG" ]] && lines=("${(@f)$(<$CL_SESSION_LOG)}")
-    local line
+    local line fallback
     for line in "${(@Oa)lines}"; do
         fields=("${(@ps:\t:)line}")
         [[ "${fields[5]:h:t}" == "$project" && -s "${fields[5]}" ]] || continue
-        print -r -- "${fields[2]}"
-        return
+        if [[ -n "$term" && "${fields[6]}" == "$term" ]]; then
+            print -r -- "${fields[2]}"
+            return
+        fi
+        [[ -z "$fallback" ]] && fallback=${fields[2]}
     done
+    if [[ -n "$fallback" ]]; then
+        print -r -- "[cln] 本终端没有记录到已退出的会话，改用当前项目最近退出的一个" >&2
+        print -r -- "$fallback"
+        return
+    fi
     print -r -- "[cln] 当前项目没有记录到已退出的会话。用 asm list 找到会话 ID，再运行 cln <ID>" >&2
     return 1
 }

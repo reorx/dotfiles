@@ -27,6 +27,13 @@ EOF
 chmod +x $tmp/bin/*
 path=($tmp/bin $path)
 
+# 假 tty：输出 $FAKE_TTY；为空时像不在终端里一样失败
+FAKE_TTY=
+function tty() {
+    [[ -n $FAKE_TTY ]] || { print -r -- "not a tty"; return 1 }
+    print -r -- $FAKE_TTY
+}
+
 export FAKE_CLAUDE_OUT=$tmp/claude-args
 CL_SESSION_LOG=$tmp/state/sessions.tsv
 
@@ -72,30 +79,48 @@ function prompt_contains() { claude_args; [[ -n ${(M)reply:#*$1*} ]] }
 function prompt_lacks() { ! prompt_contains $1 }
 function claude_not_called() { [[ ! -e $FAKE_CLAUDE_OUT ]] }
 function stderr_contains() { [[ $(<$tmp/stderr) == *$1* ]] }
+function stderr_lacks() { ! stderr_contains $1 }
 function is_unix_seconds() { [[ $1 == <1000000000-> ]] }
 
-# 往记录文件追加一行：时间、会话 ID、退出原因、目录、记录文件路径
+# 往记录文件追加一行：时间、会话 ID、退出原因、目录、记录文件路径、终端
+# 不传终端时只写前 5 列，和加入终端列之前的旧记录一样
 function log_session() {
     mkdir -p ${CL_SESSION_LOG:h}
-    print -r -- "$1	$2	prompt_input_exit	$3	$4" >> $CL_SESSION_LOG
+    local line="$1	$2	prompt_input_exit	$3	$4"
+    [[ -n ${5:-} ]] && line+="	$5"
+    print -r -- "$line" >> $CL_SESSION_LOG
+}
+
+# 用 cl 生成的 hook 处理一次 SessionEnd，返回新写入那行的各列（reply）
+function run_session_end_hook() {
+    local hook
+    hook=$(claude_settings | jq -r '.hooks.SessionEnd[0].hooks[0].command')
+    jq -nc --arg t "$transcripts/aaa.jsonl" --arg cwd "$project/sub" \
+        '{session_id: "aaa", transcript_path: $t, cwd: $cwd, hook_event_name: "SessionEnd", reason: "prompt_input_exit"}' \
+        | sh -c "$hook"
+    local line=$(tail -1 $CL_SESSION_LOG)
+    reply=("${(@ps:\t:)line}")
 }
 
 # --- cl 的 SessionEnd hook ---
 
 reset_run
-cl 2>$tmp/stderr
+FAKE_TTY=/dev/ttysA cl 2>$tmp/stderr
 hook=$(claude_settings | jq -r '.hooks.SessionEnd[0].hooks[0].command')
 check "cl 带上 SessionEnd hook" [ -n "$hook" -a "$hook" != null ]
 
-payload=$(jq -nc --arg t "$transcripts/aaa.jsonl" --arg cwd "$project/sub" \
-    '{session_id: "aaa", transcript_path: $t, cwd: $cwd, hook_event_name: "SessionEnd", reason: "prompt_input_exit"}')
-sh -c "$hook" <<< "$payload"
-line=$(tail -1 $CL_SESSION_LOG)
-fields=("${(@ps:\t:)line}")
+run_session_end_hook
+fields=("${reply[@]}")
 check "hook 把会话 ID 记进日志" [ "${fields[2]}" = aaa ]
 check "hook 记下退出原因" [ "${fields[3]}" = prompt_input_exit ]
 check "hook 记下记录文件路径" [ "${fields[5]}" = "$transcripts/aaa.jsonl" ]
 check "hook 记下的时间是 Unix 秒" is_unix_seconds "${fields[1]}"
+check "hook 记下启动 cl 时所在的终端" [ "${fields[6]:-}" = /dev/ttysA ]
+
+reset_run
+cl 2>$tmp/stderr
+run_session_end_hook
+check "不在终端里启动时，终端列留空，其他列照常" [ "${reply[2]}" = aaa -a -z "${reply[6]:-}" ]
 rm -f $CL_SESSION_LOG
 
 reset_run
@@ -164,6 +189,34 @@ reset_run
 cln --model sonnet 2>$tmp/stderr
 check "cln --flag：不把 flag 当成 ID，自动取上一个会话" prompt_contains 'FAKE-BODY-new'
 check "cln --flag：flag 原样交给 cl" args_contain sonnet
+
+# --- cln 不传 ID：优先取本终端最近退出的会话 ---
+# 场景：本终端（ttysA）退出后、运行 cln 前，同项目另一个终端（ttysB）的会话退出或 /clear 了
+
+for f in $transcripts/mine-old.jsonl $transcripts/mine.jsonl $transcripts/theirs.jsonl \
+    $other_transcripts/mine-other.jsonl; do print "{}" > $f; done
+log_session 500 mine-old $project $transcripts/mine-old.jsonl /dev/ttysA
+log_session 600 mine $project $transcripts/mine.jsonl /dev/ttysA
+log_session 700 mine-empty $project $transcripts/mine-empty.jsonl /dev/ttysA
+log_session 800 theirs $project $transcripts/theirs.jsonl /dev/ttysB
+log_session 900 mine-other /somewhere/else $other_transcripts/mine-other.jsonl /dev/ttysA
+
+reset_run
+FAKE_TTY=/dev/ttysA cln 2>$tmp/stderr
+check "cln：本终端有记录时取本终端最近的会话" prompt_contains 'FAKE-BODY-mine<'
+check "cln：不被同项目其他终端更晚退出的会话抢走" prompt_lacks 'FAKE-BODY-theirs'
+check "cln：本终端里也跳过没有留下记录文件的会话" prompt_lacks 'FAKE-BODY-mine-empty'
+check "cln：本终端里也跳过其他项目的会话" prompt_lacks 'FAKE-BODY-mine-other'
+check "cln：命中本终端时不提示改用项目记录" stderr_lacks '本终端没有'
+
+reset_run
+FAKE_TTY=/dev/ttysC cln 2>$tmp/stderr
+check "cln：本终端没有记录时退回本项目最近的会话" prompt_contains 'FAKE-BODY-theirs'
+check "cln：退回项目记录时在 stderr 说明" stderr_contains '本终端没有'
+
+reset_run
+cln 2>$tmp/stderr
+check "cln：不在终端里运行时取本项目最近的会话" prompt_contains 'FAKE-BODY-theirs'
 
 print
 if (( failures )); then
