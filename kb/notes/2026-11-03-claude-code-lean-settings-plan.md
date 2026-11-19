@@ -87,15 +87,21 @@ cp "$(readlink ~/.claude/settings.json)" ~/.claude/settings.json.bak-20261103
 
 ```zsh
 function cl() {
-    local settings='{"enableWorkflows": false, "syncClaudeAiSkills": false}'
-    [[ -n "$CLAUDE_AI_SKILLS" ]] && settings='{"enableWorkflows": false}'
+    # SessionEnd hook 给 cln 用（2026-11-19 加入，见 kb/sessions/2026-11-19-cln-transcript-handoff.md），-p 时不带
+    local hook="mkdir -p … && jq -r '[(now | floor), .session_id, .reason, .cwd, .transcript_path] | @tsv' >> $CL_SESSION_LOG"
+    (( ${@[(Ie)-p]} || ${@[(Ie)--print]} )) && hook=
+    local settings
+    settings=$(jq -nc --arg hook "$hook" --arg ai_skills "$CLAUDE_AI_SKILLS" '
+        {enableWorkflows: false}
+        + (if $hook == "" then {} else {hooks: {SessionEnd: [{hooks: [{type: "command", command: $hook}]}]}} end)
+        + (if $ai_skills == "" then {syncClaudeAiSkills: false} else {} end)') || return
     local -a disallowed=(ReportFindings ListAgents)
     [[ -z "$CLAUDE_LOOP" ]] && disallowed+=(ScheduleWakeup)
     # --disallowedTools 会吞掉后面不带 - 的参数，所以后面紧跟一个 flag
     local -a args=(--disallowedTools "${(j:,:)disallowed}" --dangerously-skip-permissions)
     while (( $# )); do
         if [[ "$1" == --settings && "$2" == \{* ]]; then
-            settings=$(jq -c --argjson base "$settings" '$base + .' <<< "$2") || return
+            settings=$(jq -c --argjson base "$settings" '$base * .' <<< "$2") || return
             shift 2
         else
             args+=("$1")
@@ -124,7 +130,7 @@ function clr() { cl --resume $@ }
 # ccglm、clapi、fable 同理：先设置各自的环境变量，再调用 cl
 ```
 
-- 调用方传入的每个内联 JSON 都会按顺序合并进去（`$base + .`，键名冲突时后传入的为准），最终只传一个 `--settings`。JSON 写错时 jq 会报错，`cl` 直接返回，不会启动 claude。
+- 调用方传入的每个内联 JSON 都会按顺序合并进去，最终只传一个 `--settings`。2026-11-19 起从 `$base + .` 改为深度合并 `$base * .`：对象逐层合并，同一个键的标量和数组以后传入的为准。这样调用方自带 `hooks` 时，不会把 `cl` 的 SessionEnd hook 整个顶掉。JSON 写错时 jq 会报错，`cl` 直接返回，不会启动 claude。
 - `with-artifact` 分支用 `env -u` 去掉 `CLAUDE_CODE_DISABLE_ARTIFACT`。这样即使当前 shell 还留着旧版本 export 的这个变量，Artifact 也能正常打开。
 - `jq` 用的是系统自带的 `/usr/bin/jq`。
 - 用户要求的 “alias” 实际做成了前缀函数，因为这样可以和 `cl`、`clfast`、`clr` 等任意组合，不必为每个函数各写一套。
@@ -381,6 +387,8 @@ cc-probe --via 'with-artifact cl' --expect-present Artifact --expect-absent Sche
 | ReportFindings、ListAgents | 821 + 405 | `--disallowedTools` | 不设前缀 |
 
 另外，`cl` 固定加 `--dangerously-skip-permissions`。`DEBUG_CL=1` 会打印最终参数。前缀可以叠加使用，比如 `with-artifact with-loop clr`。
+
+2026-11-19 起，`cl`（`-p` 除外）还带一个 SessionEnd hook，会话退出时往 `~/.local/state/claude-code/sessions.tsv` 记一行，供 `cln` 找上一个会话。它不增加请求里的 token。经过见 [cln session](../sessions/2026-11-19-cln-transcript-handoff.md)。
 
 ### 9.4 有意保留或没有采用的
 

@@ -206,20 +206,29 @@ function echo-server() {
 # Artifact 用环境变量，同步 skill 用 --settings（只作用于这一次运行）。
 # 另外去掉几个用不到的工具定义：Workflow（enableWorkflows），ReportFindings、ListAgents、
 # ScheduleWakeup（--disallowedTools）。只有 ScheduleWakeup 能用 with-loop 单次重开。
-# 多个 --settings 只有最后一个生效，所以调用方自带的内联 JSON 用 jq 合并成一个；
+# 多个 --settings 只有最后一个生效，所以调用方自带的内联 JSON 用 jq 深度合并成一个；
 # 多个 --disallowedTools 会累加，调用方可以照常再传。
+# cl 还带一个 SessionEnd hook：会话退出（包括 /clear）时，往 CL_SESSION_LOG 追加一行
+# “时间、会话 ID、退出原因、cwd、记录文件路径”，cln 靠它找上一个会话。
+# -p/--print 是脚本调用（比如 cc-probe --via cl），不记。
 # DEBUG_CL=1 cl … 会先打印 Artifact 状态、最终的 settings 和其余参数。
 # 详见 kb/notes/2026-11-03-claude-code-lean-settings-plan.md
+: ${CL_SESSION_LOG:=${XDG_STATE_HOME:-$HOME/.local/state}/claude-code/sessions.tsv}
 function cl() {
-    local settings='{"enableWorkflows": false, "syncClaudeAiSkills": false}'
-    [[ -n "$CLAUDE_AI_SKILLS" ]] && settings='{"enableWorkflows": false}'
+    local hook="mkdir -p ${(q)CL_SESSION_LOG:h} && jq -r '[(now | floor), .session_id, .reason, .cwd, .transcript_path] | @tsv' >> ${(q)CL_SESSION_LOG}"
+    (( ${@[(Ie)-p]} || ${@[(Ie)--print]} )) && hook=
+    local settings
+    settings=$(jq -nc --arg hook "$hook" --arg ai_skills "$CLAUDE_AI_SKILLS" '
+        {enableWorkflows: false}
+        + (if $hook == "" then {} else {hooks: {SessionEnd: [{hooks: [{type: "command", command: $hook}]}]}} end)
+        + (if $ai_skills == "" then {syncClaudeAiSkills: false} else {} end)') || return
     local -a disallowed=(ReportFindings ListAgents)
     [[ -z "$CLAUDE_LOOP" ]] && disallowed+=(ScheduleWakeup)
     # --disallowedTools 会吞掉后面不带 - 的参数，所以后面紧跟一个 flag
     local -a args=(--disallowedTools "${(j:,:)disallowed}" --dangerously-skip-permissions)
     while (( $# )); do
         if [[ "$1" == --settings && "$2" == \{* ]]; then
-            settings=$(jq -c --argjson base "$settings" '$base + .' <<< "$2") || return
+            settings=$(jq -c --argjson base "$settings" '$base * .' <<< "$2") || return
             shift 2
         else
             args+=("$1")
@@ -263,6 +272,48 @@ function clc() {
 }
 function clr() {
     cl --resume $@
+}
+
+# cln [会话 ID] [cl 参数…]：开一个新会话，接着之前某个会话的工作做。
+# 把 asm transcript 导出的精简记录放进首条消息，新会话先复述进展，再等指示。
+# 不传 ID 时，取当前项目最近一次退出、并且留下了记录文件的会话（来自 cl 的 SessionEnd 记录）。
+# 实测（2.1.327）："!命令" 作为启动参数传入时不会进入 bash 模式，会当成普通文本发给模型；
+# SessionStart hook 的输出超过约 10KB 时，模型只能看到 2KB 预览。所以记录直接放进首条消息。
+function cln() {
+    local id
+    if [[ -n "$1" && "$1" != -* ]]; then
+        id=$1
+        shift
+    else
+        id=$(_cln_last_session) || return
+    fi
+    local transcript
+    transcript=$(asm transcript "$id" --color never) || return
+    print -r -- "[cln] 接续会话 $id（记录 ${#transcript} 字符）" >&2
+    local prompt="下面是之前一个 Claude Code 会话（$id）的精简记录，由 asm transcript 导出。我开了这个新会话，接着那边的工作做。
+
+$transcript
+
+记录里的请求都是当时的，不要直接照着执行。先用几句话说清做到哪了、还剩什么没做完，然后等我的指示。"
+    # 提示词放在 cl 参数前面，免得被 --add-dir 这类可变参数吞掉
+    cl "$prompt" "$@"
+}
+
+# 从 CL_SESSION_LOG 里倒着找：属于当前项目（看记录文件所在的项目目录，不看退出时的 cwd），
+# 且记录文件还在的第一个会话
+function _cln_last_session() {
+    local project=${PWD//[^a-zA-Z0-9]/-}
+    local -a lines fields
+    [[ -r "$CL_SESSION_LOG" ]] && lines=("${(@f)$(<$CL_SESSION_LOG)}")
+    local line
+    for line in "${(@Oa)lines}"; do
+        fields=("${(@ps:\t:)line}")
+        [[ "${fields[5]:h:t}" == "$project" && -s "${fields[5]}" ]] || continue
+        print -r -- "${fields[2]}"
+        return
+    done
+    print -r -- "[cln] 当前项目没有记录到已退出的会话。用 asm list 找到会话 ID，再运行 cln <ID>" >&2
+    return 1
 }
 function fable() {
     CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 \
