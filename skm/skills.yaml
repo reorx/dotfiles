@@ -9,8 +9,8 @@ packages:
   - local_path: ~/Code/scripts
   - local_path: ~/Code/devblocks
     skills_excludes:
-        - team-council
-        - team-squad
+      - team-council
+      - team-squad
     agents:
       includes:
         - claude
@@ -46,7 +46,6 @@ packages:
     skills_dir: .claude/skills
     agents:
       includes:
-        - claude
         - standard
   #- repo: https://github.com/shadcn/improve
   #- repo: https://github.com/ibelick/ui-skills
@@ -98,3 +97,9 @@ packages:
   #- repo: https://github.com/badlogic/pi-skills
   #- repo: supabase/supabase
   #  path: .agents/skills/vitest
+  - source_cmd: tinyhost skill
+  - source_cmd: vibench skill
+    agents:
+      includes:
+        - standard
+        - claude
