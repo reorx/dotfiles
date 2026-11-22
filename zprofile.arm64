@@ -3,3 +3,6 @@ eval "$(pyenv init --path)"
 
 # Added by Obsidian
 export PATH="$PATH:/Applications/Obsidian.app/Contents/MacOS"
+
+# Vibench
+export PATH="$HOME/.vibench/bin:$PATH"
