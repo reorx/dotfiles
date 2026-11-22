@@ -329,6 +329,9 @@ function _cln_last_session() {
     print -r -- "[cln] 当前项目没有记录到已退出的会话。用 asm list 找到会话 ID，再运行 cln <ID>" >&2
     return 1
 }
+function sonnet() {
+    cl --model sonnet $@
+}
 function fable() {
     CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 \
         cl --model fable --effort high $@
