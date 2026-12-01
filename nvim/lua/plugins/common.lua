@@ -375,25 +375,28 @@ local plugins = {
         git = {
           enable = false,
         },
-        actions = {
-          open_file = {
-            -- 打开文件后隐藏目录树,需要时用 <leader>e 再呼出
-            quit_on_open = true,
-          },
+        -- 打开目录时改由 tree_in_place 接管(netrw 式:目录树占据当前窗口,
+        -- 回车用文件替换它,<C-o> 回到目录树);nvim-tree 自带的接管会把目录
+        -- buffer 改名后抹掉,<C-o> 无处可回。<leader>e 侧边栏回车后保持打开。
+        hijack_directories = {
+          enable = false,
         },
-
-        --on_attach = function(bufnr)
-        --  local map = function(mode, keys, func, desc)
-        --    vim.keymap.set(mode, keys, func, { noremap = true, silent = true, desc = '🔭 ' .. desc })
-        --  end
-        --end,
       })
+      require('tree_in_place').setup()
 
       local map = function(mode, keys, func, desc)
         vim.keymap.set(mode, keys, func, { noremap = true, silent = true, desc = '🔭 ' .. desc })
       end
-      -- e = explorer;<leader>f 是当前 buffer 搜索,<leader>t 是标签页前缀,都已占用
-      map('n', '<leader>e', '<cmd>NvimTreeFindFileToggle<CR>', 'Toggle Tree on current file')
+      -- e = explorer;<leader>f 是当前 buffer 搜索,<leader>t 是标签页前缀,都已占用。
+      -- 在目录树里按:关闭;在文件里按:打开或聚焦目录树,光标定位到当前文件。
+      -- 侧边栏打开文件后保持打开,所以不用 toggle(toggle 会在文件里把它关掉)
+      map('n', '<leader>e', function()
+        if vim.bo.filetype == 'NvimTree' then
+          vim.cmd.NvimTreeClose()
+        else
+          vim.cmd.NvimTreeFindFile()
+        end
+      end, 'Focus Tree on current file / close it')
     end,
 
   },
