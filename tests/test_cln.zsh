@@ -1,10 +1,14 @@
 #!/bin/zsh -f
-# cl 的 SessionEnd 记录和 cln 的行为测试。
+# zshrc_fn 里 claude 段落的测试：默认关闭项（环境变量）、cl 的默认参数、
+# 单次重开的前缀，以及 cl 的 SessionEnd 记录和 cln 的行为。
 # 用假的 claude、asm 替换真命令，不会启动 Claude Code。
 # 运行：zsh -f tests/test_cln.zsh
 
 emulate -L zsh
 setopt pipe_fail
+
+# 先清掉外面带进来的开关，确认它们是 source zshrc_fn 时 export 的
+unset CLAUDE_CODE_DISABLE_ARTIFACT CLAUDE_CODE_DISABLE_WORKFLOWS CLAUDE_LOOP
 
 repo=${0:A:h:h}
 source $repo/zshrc_fn
@@ -12,12 +16,16 @@ source $repo/zshrc_fn
 tmp=$(mktemp -d)
 trap 'rm -rf $tmp' EXIT
 
-# 假 claude：把参数用 NUL 分隔写进 $FAKE_CLAUDE_OUT
+# 假 claude：把参数用 NUL 分隔写进 $FAKE_CLAUDE_OUT，
+# 两个开关环境变量的值写进 $FAKE_CLAUDE_OUT.env（未设置时写 <unset>）
 # 假 asm：asm transcript <id> 输出一段假记录；id 是 missing 时失败
 mkdir -p $tmp/bin
 cat > $tmp/bin/claude <<'EOF'
 #!/bin/zsh -f
 print -rn -- "${(pj:\0:)@}" > $FAKE_CLAUDE_OUT
+for v in CLAUDE_CODE_DISABLE_ARTIFACT CLAUDE_CODE_DISABLE_WORKFLOWS; do
+    print -r -- "$v=${(P)v-<unset>}"
+done > $FAKE_CLAUDE_OUT.env
 EOF
 cat > $tmp/bin/asm <<'EOF'
 #!/bin/zsh -f
@@ -57,7 +65,7 @@ function check() {
 }
 
 function reset_run() {
-    rm -f $FAKE_CLAUDE_OUT
+    rm -f $FAKE_CLAUDE_OUT $FAKE_CLAUDE_OUT.env
     : > $tmp/stderr
 }
 
@@ -75,9 +83,29 @@ function claude_settings() {
 }
 
 function args_contain() { claude_args; (( ${reply[(Ie)$1]} )) }
+function args_lack() { ! args_contain $1 }
+# 参数里有连续的这几个
+function args_in_order() {
+    local -a want=("$@")
+    claude_args
+    local i
+    for (( i = 1; i + $#want - 1 <= $#reply; i++ )); do
+        [[ "${(pj:\0:)reply[i,i+$#want-1]}" == "${(pj:\0:)want}" ]] && return 0
+    done
+    return 1
+}
+# 没有任何一个参数含有这段文字
+function args_never_mention() { claude_args; [[ -z ${(M)reply:#*$1*} ]] }
 function prompt_contains() { claude_args; [[ -n ${(M)reply:#*$1*} ]] }
 function prompt_lacks() { ! prompt_contains $1 }
 function claude_not_called() { [[ ! -e $FAKE_CLAUDE_OUT ]] }
+# 假 claude 收到的环境变量值，未设置时是 <unset>
+function claude_env() {
+    [[ -e $FAKE_CLAUDE_OUT.env ]] || return 1
+    local line=${(M)${(f)"$(<$FAKE_CLAUDE_OUT.env)"}:#$1=*}
+    print -r -- ${line#$1=}
+}
+function settings_lack() { [ "$(claude_settings | jq -r --arg k $1 'has($k)')" = false ] }
 function stderr_contains() { [[ $(<$tmp/stderr) == *$1* ]] }
 function stderr_lacks() { ! stderr_contains $1 }
 function is_unix_seconds() { [[ $1 == <1000000000-> ]] }
@@ -128,21 +156,92 @@ cl --settings '{"fastMode": true}' 2>$tmp/stderr
 check "调用方自带 settings 时保留 SessionEnd hook" \
     [ "$(claude_settings | jq -r '.hooks.SessionEnd | length')" = 1 ]
 check "调用方自带的 settings 仍然生效" [ "$(claude_settings | jq -r .fastMode)" = true ]
-check "默认仍关闭同步 skill" [ "$(claude_settings | jq -r .syncClaudeAiSkills)" = false ]
+check "同步 skill 改由共享 settings 关闭，cl 的 settings 里不再带" settings_lack syncClaudeAiSkills
 
 reset_run
 cl -p hi 2>$tmp/stderr
 check "cl -p 是脚本调用，不带 SessionEnd hook" [ "$(claude_settings | jq -r 'has("hooks")')" = false ]
-check "cl -p 仍关闭 Workflow" [ "$(claude_settings | jq -r .enableWorkflows)" = false ]
+check "cl -p 仍关闭 Workflow" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = 1 ]
+check "cl -p 仍传 --settings（调用方的 JSON 照样能合并进去）" args_contain --settings
 
 reset_run
 cl --print hi 2>$tmp/stderr
 check "cl --print 也不带 SessionEnd hook" [ "$(claude_settings | jq -r 'has("hooks")')" = false ]
 
+check "单次重开的前缀只有这三个（同步 skill 的前缀已删除）" \
+    [ "${(j: :)${(@ok)functions[(I)with-*]}}" = 'with-artifact with-loop with-workflows' ]
+
+# --- 默认关闭项和单次重开 ---
+
 reset_run
-with-ai-skills cl 2>$tmp/stderr
-check "with-ai-skills 不再关闭同步 skill" [ "$(claude_settings | jq -r 'has("syncClaudeAiSkills")')" = false ]
-check "with-ai-skills 仍带 SessionEnd hook" [ "$(claude_settings | jq -r '.hooks.SessionEnd | length')" = 1 ]
+cl 2>$tmp/stderr
+check "cl：关闭 Artifact" [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = 1 ]
+check "cl：关闭 Workflow" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = 1 ]
+check "cl：settings 里不再带 enableWorkflows" settings_lack enableWorkflows
+check "cl：settings 里不再带 syncClaudeAiSkills" settings_lack syncClaudeAiSkills
+check "cl：禁用 ScheduleWakeup，--disallowedTools 后面紧跟 flag" \
+    args_in_order --disallowedTools ScheduleWakeup --dangerously-skip-permissions
+check "cl：不再禁用 ReportFindings（改由共享 settings deny）" args_never_mention ReportFindings
+check "cl：不禁用 ListAgents（跨会话消息要用）" args_never_mention ListAgents
+
+reset_run
+claude 2>$tmp/stderr
+check "直接运行 claude：关闭 Artifact" [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = 1 ]
+check "直接运行 claude：关闭 Workflow" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = 1 ]
+
+reset_run
+with-artifact cl 2>$tmp/stderr
+check "with-artifact cl：重开 Artifact" [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = '<unset>' ]
+check "with-artifact cl：Workflow 仍关闭" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = 1 ]
+check "with-artifact cl：仍禁用 ScheduleWakeup" args_contain ScheduleWakeup
+check "with-artifact 之后当前 shell 的 Artifact 开关不变" [ "$CLAUDE_CODE_DISABLE_ARTIFACT" = 1 ]
+
+reset_run
+with-workflows cl 2>$tmp/stderr
+check "with-workflows cl：重开 Workflow" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = '<unset>' ]
+check "with-workflows cl：Artifact 仍关闭" [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = 1 ]
+check "with-workflows 之后当前 shell 的 Workflow 开关不变" [ "$CLAUDE_CODE_DISABLE_WORKFLOWS" = 1 ]
+
+reset_run
+with-artifact with-workflows cl 2>$tmp/stderr
+check "with-artifact with-workflows cl：两项都重开" \
+    [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT) $(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = '<unset> <unset>' ]
+
+reset_run
+with-artifact claude 2>$tmp/stderr
+check "with-artifact claude：对直接运行的 claude 也重开 Artifact" \
+    [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = '<unset>' ]
+check "with-artifact claude：Workflow 仍关闭" [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = 1 ]
+check "with-artifact claude：不经过 cl" args_lack --settings
+
+reset_run
+with-workflows claude 2>$tmp/stderr
+check "with-workflows claude：对直接运行的 claude 也重开 Workflow" \
+    [ "$(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = '<unset>' ]
+check "with-workflows claude：Artifact 仍关闭" [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = 1 ]
+
+reset_run
+with-loop cl 2>$tmp/stderr
+check "with-loop cl：不传 --disallowedTools" args_lack --disallowedTools
+check "with-loop cl：仍是 bypass" args_contain --dangerously-skip-permissions
+check "with-loop cl：Artifact、Workflow 仍关闭" \
+    [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT) $(claude_env CLAUDE_CODE_DISABLE_WORKFLOWS)" = '1 1' ]
+
+reset_run
+with-artifact with-loop fable 2>$tmp/stderr
+check "前缀可以和基于 cl 的命令叠加：with-artifact with-loop fable" \
+    [ "$(claude_env CLAUDE_CODE_DISABLE_ARTIFACT)" = '<unset>' ]
+check "with-artifact with-loop fable：fable 的参数还在，且不传 --disallowedTools" \
+    eval 'args_in_order --model fable && args_lack --disallowedTools'
+
+reset_run
+DEBUG_CL=1 cl 2>$tmp/stderr
+check "DEBUG_CL 打印两个开关的实际值" \
+    stderr_contains 'CLAUDE_CODE_DISABLE_ARTIFACT=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1'
+
+reset_run
+DEBUG_CL=1 with-artifact cl 2>$tmp/stderr
+check "DEBUG_CL：未设置的开关显示 <unset>" stderr_contains 'CLAUDE_CODE_DISABLE_ARTIFACT=<unset>'
 
 # --- cln 指定会话 ID ---
 

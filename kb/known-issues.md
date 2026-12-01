@@ -2,6 +2,24 @@
 
 > 当前 dotfiles 里已知、待后续处理的问题：缺陷、简化实现、未验收项、待建流程。只反映最新状态，解决了就删掉条目，经过记到 `kb/sessions/`。
 
+## claude：其他机器第一次以 bypass 启动时弹出“改用 auto 模式”对话框，默认选中 Yes
+
+- 记录：2026-12-01（实现 [claude 默认精简 + bypass](plans/2026-11-20-claude-lean-by-default.md) 时实测，Claude Code 2.1.332）
+- 共享 settings 的 `defaultMode` 改成 `bypassPermissions` 以后，每台机器第一次启动 claude（直接运行、`cl`、herdr 新开或恢复都算）会弹 “Make auto mode your default permission mode?”，光标默认在 “Yes, set auto mode as my default permission mode”。`defaultMode` 是 auto 时不弹（对照实测）。
+- 风险：herdr 把停在这个对话框的 agent 报告成 `idle`，`herdr agent prompt` 不会拦，它发出的 Enter 会选中 Yes。推测 Yes 会把 `defaultMode: "auto"` 写回共享 settings，让所有机器退回 auto（没有实测，不能测）。无人值守的 herdr 会话也会一直停在对话框上。
+- 已处理的机器：mac mini（hostname `Genji`）。选 “No, keep bypass permissions” 只在那台机器的 `~/.claude.json` 写 `hasSeenAutoDefaultNudge: true`，共享 settings 不变，之后启动不再弹。
+- 处理方向：共享 settings 经 iCloud 同步后其他机器立刻受影响，和是否拉取 dotfiles 无关。在每台其他机器上先手动启动一次 claude 选 No（或在那台机器的 `~/.claude.json` 里加 `"hasSeenAutoDefaultNudge": true`），再让 herdr 派发任务。全部机器处理完就删掉这一条。
+
+## claude：herdr 恢复会话一律运行裸的 `claude --resume <id>`，`cl` 和 `fable` 自带的设置会丢
+
+- 记录：2026-12-01（[claude 默认精简 + bypass](plans/2026-11-20-claude-lean-by-default.md)，用独立 herdr session 实测重启恢复）
+- herdr 只记会话 ID，不记启动参数。环境变量和共享 settings 里的精简项、bypass 都还在，但下面几项会丢：
+  - `cl` 对 ScheduleWakeup 的关闭（多约 1.7k tokens）；
+  - `cl` 的 SessionEnd hook：恢复后的 `cl` 会话退出时不会记进 `CL_SESSION_LOG`，`cln` 不传 ID 时可能接上更早的会话（stderr 会显示接的是哪个）；
+  - `fable` 的 effort：从 high 退回 settings 的 `effortLevel`（xhigh）。模型会保留（恢复后仍是 Fable 5.2）；
+  - `fable` 函数设置的 `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`。
+- 处理方向：herdr 没有给 agent 加启动参数的选项，向 herdr 上报自定义恢复命令要和 `herdr:claude` 抢 pane，plan 里都已否决。需要找 herdr 的新能力，或者接受现状。
+
 ## nvim：`<leader>W`（vim-suda）还没在真实 sudo 下写过 root 文件
 
 - 记录：2026-09-28（`:w !sudo tee %` 改用 vim-suda 时发现）

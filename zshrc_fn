@@ -200,19 +200,27 @@ function echo-server() {
 
 # claude code
 
-# cl 是统一入口，下面的 clc、clr、clfast 等都通过它调用；直接运行 claude 不受影响。
-# cl 默认关闭 Artifact 和 claude.ai 同步 skill，可以单次重新打开。
-# 这两个开关都是“任意一处为关就关”，写进 settings.json 后无法单次覆盖，所以放在这里：
-# Artifact 用环境变量，同步 skill 用 --settings（只作用于这一次运行）。
-# 另外去掉几个用不到的工具定义：Workflow（enableWorkflows），ReportFindings、ListAgents、
-# ScheduleWakeup（--disallowedTools）。只有 ScheduleWakeup 能用 with-loop 单次重开。
+# shell 里启动的所有 claude（直接运行的、herdr 新开和恢复的、cl）默认都是精简的，分两层：
+# 1. 所有 claude：
+#    - 下面 export 的两个环境变量关掉 Artifact 和 Workflow。这两个开关都是“任意一处为关就关”，
+#      写进 settings.json 以后就无法单次重开，所以放在环境变量里，由 with-artifact、with-workflows
+#      在子 shell 里 unset。Workflow 的环境变量也不能靠 --settings 里的 enableWorkflows 重开。
+#    - 共享的 ~/.claude/settings.json 负责 bypass 权限模式（defaultMode）、deny ReportFindings、
+#      关闭 claude.ai 同步 skill（syncClaudeAiSkills），这几项没有单次重开的办法。
+#    - ListAgents 有意保留：herdr 里并行的会话靠它找到协调者和彼此，再用 SendMessage 互发消息。
+# 2. cl 额外处理：
+#    - 去掉 ScheduleWakeup（--disallowedTools），with-loop 单次重开；
+#    - SessionEnd hook（见下）；
+#    - --dangerously-skip-permissions：defaultMode 哪天被改回去，cl 仍是 bypass。
+# cl 是统一入口，下面的 clc、clr、clfast 等都通过它调用。
 # 多个 --settings 只有最后一个生效，所以调用方自带的内联 JSON 用 jq 深度合并成一个；
 # 多个 --disallowedTools 会累加，调用方可以照常再传。
-# cl 还带一个 SessionEnd hook：会话退出（包括 /clear）时，往 CL_SESSION_LOG 追加一行
+# cl 的 SessionEnd hook：会话退出（包括 /clear）时，往 CL_SESSION_LOG 追加一行
 # “时间、会话 ID、退出原因、cwd、记录文件路径、启动 cl 的终端（tty）”，cln 靠它找上一个会话。
 # -p/--print 是脚本调用（比如 cc-probe --via cl），不记。
-# DEBUG_CL=1 cl … 会先打印 Artifact 状态、最终的 settings 和其余参数。
-# 详见 kb/notes/2026-11-03-claude-code-lean-settings-plan.md
+# DEBUG_CL=1 cl … 会先打印两个开关环境变量的实际值、最终的 settings 和其余参数。
+# 详见 kb/notes/2026-11-03-claude-code-lean-settings-plan.md 第 9 节
+export CLAUDE_CODE_DISABLE_ARTIFACT=1 CLAUDE_CODE_DISABLE_WORKFLOWS=1
 : ${CL_SESSION_LOG:=${XDG_STATE_HOME:-$HOME/.local/state}/claude-code/sessions.tsv}
 function cl() {
     local term
@@ -220,14 +228,11 @@ function cl() {
     local hook="mkdir -p ${(q)CL_SESSION_LOG:h} && jq -r --arg tty ${(qq)term} '[(now | floor), .session_id, .reason, .cwd, .transcript_path, \$tty] | @tsv' >> ${(q)CL_SESSION_LOG}"
     (( ${@[(Ie)-p]} || ${@[(Ie)--print]} )) && hook=
     local settings
-    settings=$(jq -nc --arg hook "$hook" --arg ai_skills "$CLAUDE_AI_SKILLS" '
-        {enableWorkflows: false}
-        + (if $hook == "" then {} else {hooks: {SessionEnd: [{hooks: [{type: "command", command: $hook}]}]}} end)
-        + (if $ai_skills == "" then {syncClaudeAiSkills: false} else {} end)') || return
-    local -a disallowed=(ReportFindings ListAgents)
-    [[ -z "$CLAUDE_LOOP" ]] && disallowed+=(ScheduleWakeup)
+    settings=$(jq -nc --arg hook "$hook" '
+        if $hook == "" then {} else {hooks: {SessionEnd: [{hooks: [{type: "command", command: $hook}]}]}} end') || return
+    local -a args=(--dangerously-skip-permissions)
     # --disallowedTools 会吞掉后面不带 - 的参数，所以后面紧跟一个 flag
-    local -a args=(--disallowedTools "${(j:,:)disallowed}" --dangerously-skip-permissions)
+    [[ -z "$CLAUDE_LOOP" ]] && args=(--disallowedTools ScheduleWakeup "${args[@]}")
     while (( $# )); do
         if [[ "$1" == --settings && "$2" == \{* ]]; then
             settings=$(jq -c --argjson base "$settings" '$base * .' <<< "$2") || return
@@ -238,20 +243,19 @@ function cl() {
         fi
     done
     if [[ -n "$DEBUG_CL" ]]; then
-        print -r -- "[cl] artifact: $([[ -n "$CLAUDE_ARTIFACT" ]] && echo on || echo off)" >&2
+        # 打印原值而不是 on/off：Claude Code 把空串和 0 都当作“不关”
+        print -r -- "[cl] env: CLAUDE_CODE_DISABLE_ARTIFACT=${CLAUDE_CODE_DISABLE_ARTIFACT-<unset>} CLAUDE_CODE_DISABLE_WORKFLOWS=${CLAUDE_CODE_DISABLE_WORKFLOWS-<unset>}" >&2
         print -r -- "[cl] settings: $settings" >&2
         print -r -- "[cl] args: ${(q-)args[@]}" >&2
     fi
-    if [[ -n "$CLAUDE_ARTIFACT" ]]; then
-        env -u CLAUDE_CODE_DISABLE_ARTIFACT claude --settings "$settings" "${args[@]}"
-    else
-        CLAUDE_CODE_DISABLE_ARTIFACT=1 command claude --settings "$settings" "${args[@]}"
-    fi
+    command claude --settings "$settings" "${args[@]}"
 }
 
-# 前缀用法，可以叠加：with-artifact cl、with-ai-skills clfast、with-artifact with-ai-skills clr
-function with-artifact() { (export CLAUDE_ARTIFACT=1; "$@") }
-function with-ai-skills() { (export CLAUDE_AI_SKILLS=1; "$@") }
+# 单次重开的前缀，可以叠加：with-artifact cl、with-workflows clfast、with-artifact with-loop clr
+# with-artifact、with-workflows 在子 shell 里 unset 开关，对直接运行的 claude 同样有效；
+# with-loop 只对 cl 及基于它的命令有意义（直接运行的 claude 本来就有 ScheduleWakeup）。
+function with-artifact() { (unset CLAUDE_CODE_DISABLE_ARTIFACT; "$@") }
+function with-workflows() { (unset CLAUDE_CODE_DISABLE_WORKFLOWS; "$@") }
 function with-loop() { (export CLAUDE_LOOP=1; "$@") }
 
 function ccglm() {

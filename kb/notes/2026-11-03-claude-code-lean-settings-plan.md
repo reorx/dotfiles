@@ -11,6 +11,8 @@ tags:
 
 背景调研见 [2026-11-02-claude-code-harness-slimming](2026-11-02-claude-code-harness-slimming.md)。本文只写落地方案：要改什么、怎么改，以及每一项是怎么验证的。第 1–7 节基于 Claude Code 2.1.311，于 2026-11-03 执行，执行后的验证见第 7 节。第 8 节是 2026-11-10 基于 2.1.321 追加的工具定义（`/context` 里的 System tools）精简。
 
+第 1–8 节是 11-03、11-10 的方案和验证记录，**当前配置以第 9 节为准**。2026-12-01 起改为 shell 里启动的所有 claude 默认精简并以 bypass 运行（不再只有 `cl`），见 [claude 默认精简 + bypass](../plans/2026-11-20-claude-lean-by-default.md)。
+
 ## 需求
 
 | 项 | 决定 | 附加要求 |
@@ -38,6 +40,8 @@ Artifact 和同步 skill 的开关都是**只要任意一处配置为关，结�
 - **同步 skill**：`cl` 每次都传 `--settings '{"syncClaudeAiSkills": false}'`。用 `with-ai-skills` 前缀时，这一项不再加入。
 
 **多个 `--settings` 不会合并，只有最后一个生效**（实测见第 6 节）。现有的 `clfast` 已经在传 `--settings '{"fastMode": true}'`，所以 `cl` 会把调用方传入的所有内联 JSON 取出来，用 jq 合并成一个，最后只传一个 `--settings`。
+
+> 2026-12-01 起，同步 skill 改为写进共享 settings 的 `syncClaudeAiSkills: false`，所有地方默认关，单次重开的前缀已取消；Artifact 的环境变量改由 `zshrc_fn` 对所有 claude export。原因见 [claude 默认精简 + bypass](../plans/2026-11-20-claude-lean-by-default.md)。
 
 ## 2. 改动一：`~/.claude/settings.json`
 
@@ -309,19 +313,21 @@ headless 抓包中的 skill 从 86 个降到 42 个，算式为 86 − 3 − 14 
 
 AskUserQuestion 和 SendFeedback 只在交互模式出现，`cc-probe`（`-p` 模式）抓不到。
 
-### 8.3 去掉的 5 个工具
+### 8.3 去掉的工具
+
+11-10 去掉了 5 个。“关法”一列是 2026-12-01 起的做法，括号里是 11-10 的做法。
 
 | 工具 | 省 | 关法 | 依据和代价 |
 |---|---:|---|---|
 | SendFeedback | 1,956 | `settings.json` 的 `"feedbackDrafts": "off"`，即 `/config` 里的 “Claude-drafted feedback”（可选 notify / quiet / off） | 不需要单次重开，所以写进 settings.json，直接运行 `claude` 也会生效 |
-| Workflow | 1,979 | `cl` 的 `--settings` 默认带 `"enableWorkflows": false` | 同时隐藏 workflow-authoring skill。`cl` 下 `/code-review`（本地）和 ultracode 都不能用；需要时直接运行 `claude`，或 `cl --settings '{"enableWorkflows": true}'` |
+| Workflow | 1,979 | 环境变量 `CLAUDE_CODE_DISABLE_WORKFLOWS=1`，由 `zshrc_fn` export，shell 里启动的所有 claude 都生效（11-10：`cl` 的 `--settings` 带 `"enableWorkflows": false`） | 同时隐藏 workflow-authoring skill。`/code-review`（本地）和 ultracode 默认不能用，需要时用 `with-workflows` 前缀。这个环境变量不能被 `--settings` 里的 `enableWorkflows` 覆盖 |
 | ScheduleWakeup | 1,695 | `cl` 默认 `--disallowedTools` | 只影响不带间隔的 `/loop`，`/loop 5m` 用的是 CronCreate。`with-loop cl` 单次重开 |
-| ReportFindings | 821 | 同上 | 源码里只有桌面版、网页版（或设置了 `CLAUDE_CODE_REPORT_FINDINGS`）才让 code review 用它，终端里永远不会被调用 |
-| ListAgents | 405 | 同上 | 只用于给其他 session 发消息 |
+| ReportFindings | 821 | 共享 settings 的 `permissions.deny`（11-10：`cl` 的 `--disallowedTools`） | 源码里只有桌面版、网页版（或设置了 `CLAUDE_CODE_REPORT_FINDINGS`）才让 code review 用它，终端里永远不会被调用 |
+| ListAgents | 405 | 曾经去掉，2026-12-01 已恢复（11-10：`cl` 的 `--disallowedTools`） | 跨会话协作在用：herdr 里并行的会话靠它找到协调者和彼此，再用 SendMessage 互发消息。`cl` 去掉它以后，`cl` 会话就找不到别的会话。2.1.332 上约 750 |
 
-不保留重开前缀是用户的决定（只要 `with-loop`）。AskUserQuestion、Agent 和核心工具不动。
+11-10 时只保留了 `with-loop` 一个重开前缀，是用户的决定；12-01 起 Workflow 改用环境变量，加了 `with-workflows`。AskUserQuestion、Agent 和核心工具不动。
 
-为什么不用 `settings.json` 的 `permissions.deny`：deny 规则在各层配置之间是叠加的，写进去以后无法单次重开，和 Artifact 是同一个问题；放在 `cl` 里还能让直接运行的 `claude` 保持完整。
+为什么当时不用 `settings.json` 的 `permissions.deny`：deny 规则在各层配置之间是叠加的，写进去以后无法单次重开，和 Artifact 是同一个问题；放在 `cl` 里还能让直接运行的 `claude` 保持完整。12-01 起 ReportFindings 改用共享 settings 的 deny：它不需要单次重开，而且要覆盖 herdr 新开和恢复的会话（它们不经过 `cl`），所以叠加在这里不是问题。
 
 `--disallowedTools` 的两个行为（实测）：
 
@@ -335,33 +341,40 @@ AskUserQuestion 和 SendFeedback 只在交互模式出现，`cc-probe`（`-p` �
 | 交互模式 `cl` 的工具定义 | 13,939 | 7,083 |
 | `cc-probe --via cl` 的整个请求（`-p` 模式，没有 SendFeedback） | 24,834 | 19,856 |
 
-按预期写的检查（全部通过）：
+按预期写的检查（11-10 全部通过）。下面已改成 12-01 之后配置下的写法：ListAgents 改为应当存在，重开 Workflow 改用 `with-workflows`；2.1.332 上要加 `--interactive --env NO_PROXY=127.0.0.1,localhost`（见 9.5 节）。
 
 ```sh
 cc-probe --via cl --expect-absent ScheduleWakeup --expect-absent ReportFindings \
-  --expect-absent ListAgents --expect-absent Workflow --expect-present Bash
+  --expect-present ListAgents --expect-absent Workflow --expect-present Bash
 cc-probe --via 'with-loop cl' --expect-present ScheduleWakeup --expect-absent Workflow
 cc-probe --via 'cl --disallowedTools NotebookEdit' --expect-absent NotebookEdit --expect-absent ReportFindings
-cc-probe --via cl --settings '{"enableWorkflows": true}' --expect-present Workflow
+cc-probe --via 'with-workflows cl' --expect-present Workflow
 cc-probe --via 'with-artifact cl' --expect-present Artifact --expect-absent ScheduleWakeup
 ```
 
 交互模式的抓包方法：在 pty 里启动 `cl`，`ANTHROPIC_BASE_URL` 指向本地假 API，输入一句话后取第一个带 `system` 的请求，再逐项计数。要注意，假 API 回 400 的话，Claude Code 重试 3 次后会关掉 tool search，把全部 29 个工具完整重发一遍（约 34k）。所以只能取第一个请求，不能取最大的那个。这个方法后来做成了 `cc-probe --interactive`（scripts 仓库 `6f8a46c`），`--count exact` 下工具各项加上 `tool-preamble`（286）正好是 7,083。
 
-## 9. 我的最终配置（截至 2026-11-10，Claude Code 2.1.321）
+## 9. 我的最终配置（截至 2026-12-01，Claude Code 2.1.332）
 
-本节按实际文件整理：`~/.claude/settings.json` 和 `zshrc_fn`。“来源”一列里，“之前就有”指 11-03 改动前就已存在；“你自己改的”指 11-03 之后由你手动修改，对比备份 `~/.claude/settings.json.bak-20261103` 得出。
+本节按实际文件整理：`~/.claude/settings.json` 和 `zshrc_fn`。“来源”一列里，“之前就有”指 11-03 改动前就已存在；“你自己改的”指 11-03 之后由你手动修改，对比备份 `~/.claude/settings.json.bak-20261103` 得出。12-01 改动前的备份是 `~/.claude/settings.json.bak-20261201`。
 
 ### 9.1 效果
 
-| 启动方式 | `-p` 抓包，整个首个请求 | 交互模式，整个首个请求 | 交互模式，工具定义 |
+交互模式的整个首个请求，用 `cc-probe --interactive` 测得。同一个 `/context` 显示的合计会更低，原因见 8.1 节。
+
+| 启动方式 | 11-13（2.1.321，改动前） | 12-01（2.1.332，改动后） | 12-01 的工具定义 |
 |---|---:|---:|---:|
-| `claude`（直接运行） | 41,893 | 43,729 | 约 25.5k（估算，其中 Artifact 13.5k） |
-| `cl` | 19,856 | 约 21.9k | 7,083 |
+| 直接运行 `claude` | 44,583（auto 模式） | 26,633 | 10,383 |
+| herdr 新开（`claude --dangerously-skip-permissions`）和 herdr 恢复 | 44,415 | 26,633 | 10,383 |
+| `cl` | 22,834 | 24,938 | 8,650 |
+| `with-artifact with-workflows cl` | | 40,676 | |
 
-交互模式的数字用 `cc-probe --interactive` 测得。同一个 `/context` 显示的合计会更低，原因见 8.1 节。
+- 直接运行和 herdr 启动的 claude 少了约 17.8k：Artifact 及其 3 个 skill 约 13.9k、14 个同步 skill 约 3.4k、Workflow 约 2.0k、ReportFindings 约 0.8k，同时 2.1.332 自身多了几百（如新的 Yield 工具）。
+- `cl` 多了约 2.1k：ListAgents 约 0.75k（2.1.332 上比 2.1.321 的 405 大），其余是版本和内容的增长（CLAUDE.md、AGENTS.md 变长，新装的 skill、Yield 工具）。
+- 两者正好差一个 ScheduleWakeup（1,695）。`with-loop cl` 的结果和直接运行 `claude` 完全一样。
+- 11-10 的 `-p` 抓包数字（`claude` 41,893、`cl` 19,856）见 8.4 节，这次没有重测 `-p`。
 
-### 9.2 `~/.claude/settings.json`：所有机器共用，`claude` 和 `cl` 都生效
+### 9.2 `~/.claude/settings.json`：所有机器共用，所有 claude 都生效（包括 IDE、桌面 app）
 
 | 配置 | 作用 | 来源 |
 |---|---|---|
@@ -373,29 +386,43 @@ cc-probe --via 'with-artifact cl' --expect-present Artifact --expect-absent Sche
 | `feedbackDrafts: "off"` | 去掉 SendFeedback 工具（交互模式 1,956） | 11-10 |
 | `enabledPlugins` 去掉 code-review、code-simplifier、commit-commands | 这三个插件的 skill、command、agent 不再加载 | 你自己改的 |
 | `modelSettings.claude-opus-5-5.autoCompactWindow: 400000` | Opus 的自动压缩窗口设为 400k。只改什么时候压缩，不减少每次请求的大小 | 你自己改的 |
+| `syncClaudeAiSkills: false` | 去掉 14 个 claude.ai 同步 skill（`anthropic-skills:*`，约 3.4k）。已同步的文件在第一次启动时移进 `~/.claude/skills/.trash`，`cleanupPeriodDays`（60 天）后删除；想要回来只能删掉这一项并重新下载，没有单次重开的办法 | 12-01 |
+| `permissions.defaultMode: "bypassPermissions"` | 新启动和 `--resume` 恢复的会话默认 bypass，包括 herdr 新开和恢复的（herdr 恢复时只运行 `claude --resume <id>`，不带别的参数）。某次要退出 bypass，用 `--permission-mode auto` 之类的启动参数。每台机器第一次以 bypass 启动时会弹一次 “Make auto mode your default permission mode?”，默认选中的是 Yes，要选 “No, keep bypass permissions” | 12-01 |
+| `permissions.deny: ["ReportFindings"]` | 去掉 ReportFindings（约 0.8k）。桌面版、网页版的 code review 会因此改为纯文本结果（推测，未实测） | 12-01 |
 
-`settings.json` 里**没有**、也**不能**有 `enableArtifact`、`syncClaudeAiSkills`、`CLAUDE_CODE_DISABLE_ARTIFACT` 和 `permissions.deny` 工具规则：这些开关是“任意一处为关就关”，或者是跨层叠加的，写进去以后就无法单次重开（第 1 节、第 8.3 节）。
+`settings.json` 里**不能**有 `enableArtifact`、`enableWorkflows`，`env` 块里也不能有 `CLAUDE_CODE_DISABLE_ARTIFACT`、`CLAUDE_CODE_DISABLE_WORKFLOWS`：这些开关是“任意一处为关就关”，写进去以后 `with-artifact`、`with-workflows` 就无法单次重开（第 1 节、9.3 节）。`syncClaudeAiSkills: false` 和 `permissions.deny` 同样无法单次重开，写进来是有意的：它们不需要重开，又要覆盖不经过 `cl` 的 herdr 会话。
 
-### 9.3 `cl`：只对 `cl` 及其派生命令生效
+### 9.3 `zshrc_fn`：shell 里启动的 claude
 
-派生命令有 `clc`、`clr`、`clfast`、`clapi`、`fable`、`ccglm`、`sonnet`。
+`zshrc:408` 在交互式 zsh 里 source `zshrc_fn`，所以这里的配置对新开 shell 里启动的所有 claude 生效：直接运行的、herdr 新开和恢复的（herdr 把命令输入 pane 里的交互式 zsh），以及 `cl`。
 
-| 默认去掉 | 省（tokens） | 方式 | 单次重开 |
+**所有 claude**：`zshrc_fn` 的 claude 段落 export 两个环境变量。
+
+| 默认去掉 | 省（tokens，2.1.332） | 方式 | 单次重开 |
 |---|---:|---|---|
-| Artifact 工具和 3 个 artifact skill | 约 13.5k | 环境变量 `CLAUDE_CODE_DISABLE_ARTIFACT=1` | `with-artifact` |
-| claude.ai 同步 skill（14 个 `anthropic-skills:*`） | 约 0.9k | `--settings` 中的 `syncClaudeAiSkills: false` | `with-ai-skills` |
-| Workflow 工具和 workflow-authoring skill | 1,979 + skill 描述 | `--settings` 中的 `enableWorkflows: false` | 不设前缀。需要时直接运行 `claude`，或用 `cl --settings '{"enableWorkflows": true}'` |
-| ScheduleWakeup | 1,695 | `--disallowedTools` | `with-loop` |
-| ReportFindings、ListAgents | 821 + 405 | `--disallowedTools` | 不设前缀 |
+| Artifact 工具和 3 个 artifact skill | 约 13.9k | `CLAUDE_CODE_DISABLE_ARTIFACT=1` | `with-artifact` |
+| Workflow 工具和 workflow-authoring skill | 约 2.0k | `CLAUDE_CODE_DISABLE_WORKFLOWS=1`（`--settings` 里的 `enableWorkflows: true` 不能覆盖它） | `with-workflows` |
 
-另外，`cl` 固定加 `--dangerously-skip-permissions`。`DEBUG_CL=1` 会打印最终参数。前缀可以叠加使用，比如 `with-artifact with-loop clr`。
+前缀在子 shell 里 unset 对应的变量再运行后面的命令，对 `cl` 和裸 `claude` 都有效，可以叠加（`with-artifact with-workflows claude`），不影响当前 shell。
+
+**只有 `cl`**：派生命令有 `clc`、`clr`、`clfast`、`clapi`、`cln`、`fable`、`ccglm`、`sonnet`。
+
+| 项 | 方式 | 单次重开 |
+|---|---|---|
+| 去掉 ScheduleWakeup（1,695） | `--disallowedTools ScheduleWakeup` | `with-loop` |
+| bypass | 固定加 `--dangerously-skip-permissions`：即使 `defaultMode` 被改回去，`cl` 仍是 bypass | 无 |
+| SessionEnd hook | 见下 | 无 |
+
+`DEBUG_CL=1` 会打印两个开关变量的实际值（未设置时显示 `<unset>`）、最终的 settings 和其余参数。前缀可以叠加使用，比如 `with-artifact with-loop clr`。herdr 恢复 `cl` 会话时只运行 `claude --resume <id>`，`cl` 自己的这几项都会丢，见 `kb/known-issues.md`。
 
 2026-11-19 起，`cl`（`-p` 除外）还带一个 SessionEnd hook，会话退出时往 `~/.local/state/claude-code/sessions.tsv` 记一行（含启动时的 tty），供 `cln` 找本终端上一个会话。它不增加请求里的 token。经过见 [cln session](../sessions/2026-11-19-cln-transcript-handoff.md)。
 
 ### 9.4 有意保留或没有采用的
 
 - **工具**：AskUserQuestion、Agent，以及 Bash、Read、Edit、Write、Skill、ToolSearch 这些核心工具都保留。
-- **内置 skill**：dataviz、claude-api、update-config、workflow-authoring 保留自动触发（第 4.2 节）。在 `cl` 下，workflow-authoring 会随 Workflow 一起隐藏。
+- **ListAgents**：所有 claude 都保留（2.1.332 上约 750）。herdr 里并行的会话靠它找到协调者和彼此，再用 SendMessage 互发消息；所有会话都是 bypass 时，消息直接投递，不需要批准（12-01 实测）。
+- **ScheduleWakeup**：直接运行和 herdr 启动的 claude 保留。它没有环境变量可关，写进 settings 又会让 `with-loop` 失效。
+- **内置 skill**：dataviz、claude-api、update-config、workflow-authoring 保留自动触发（第 4.2 节）。默认情况下 workflow-authoring 会随 Workflow 一起隐藏，`with-workflows` 时回来。
 - **没有采用的设置**：
   - `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1`：Explore 和 Plan 两个内置 subagent 仍在；
   - `awaySummaryEnabled: false`：离开终端后仍会自动生成 recap；
@@ -404,14 +431,24 @@ cc-probe --via 'with-artifact cl' --expect-present Artifact --expect-absent Sche
 
 ### 9.5 使用和复查时要注意
 
-- 直接运行 `claude`，以及从 IDE、桌面 app 启动的 claude，都不经过 `cl`，只有 9.2 节的配置生效。
-- `cl` session 里启动的子进程会继承 `CLAUDE_CODE_DISABLE_ARTIFACT=1`。在这样的 session 里用 `cc-probe` 测“直接运行 `claude`”时，要加 `--unset CLAUDE_CODE_DISABLE_ARTIFACT`，否则 Artifact 不会出现。本次实测：不加时是 28,504，加了是 41,893。
-- Claude Code 升级后复查：
+- IDE、桌面 app 里的 claude 读不到 shell 的环境变量，只有 9.2 节的配置生效：仍带 Artifact 和 Workflow，但已经是 bypass、没有同步 skill 和 ReportFindings。
+- 9.3 节的环境变量只对改动后新开的 shell 生效。已经开着的 pane 里运行的 claude 仍带 Artifact 和 Workflow，要开新 pane 或 `source ~/.zshrc`。herdr 恢复时会新建 pane，不受影响。
+- **恢复会话时的权限模式**（2.1.332 实测）：Claude Code 把权限模式记在会话记录里（`{"type":"permission-mode", …}`），`--resume` 时还原最后记下的模式，**但 bypass 不还原**，改用 settings 的 `defaultMode`。所以 bypass 启动的会话恢复后是 bypass（靠 `defaultMode`）；最后处于 auto 的会话恢复后仍是 auto，即使 `defaultMode` 是 bypass。12-01 之前被 herdr 恢复成 auto 的会话也属于后者，要在会话里按 shift+tab 切到 bypass，或退出后用 `clr <id>` 重开。
+- **恢复会话时的模型和 effort**（同上）：模型会还原（`fable` 恢复后仍是 Fable 5.2），effort 不还原，退回 settings 的 `effortLevel`（xhigh）。
+- 子进程会继承这两个环境变量。在 claude 会话里用 `cc-probe` 测“完全没精简”的 claude 时，要加 `--unset CLAUDE_CODE_DISABLE_ARTIFACT --unset CLAUDE_CODE_DISABLE_WORKFLOWS`。用 `with-*` 启动的会话，子进程同样继承不到被 unset 的变量。
+- `cc-probe` 要注意三点：
+  - settings 的 `env` 里有 `HTTPS_PROXY`，要加 `--env NO_PROXY=127.0.0.1,localhost`，否则发往本地假 API 的请求走代理返回 502，cc-probe 等到超时；
+  - 在改动前启动的会话里测，要用 `--via`（它会 source `~/.zshrc_fn`），因为进程环境里还没有新的 export；
+  - 2.1.332 的请求里不再有 “While bypass permissions mode is active” 段落，报告头 bypass 和 default 都显示 `permission -`，只有 auto 能认出来。要确认 bypass，看真实 TUI 的状态栏（`⏵⏵ bypass permissions on`）；间接的办法是 `claude-in-chrome` skill 只在非 bypass 模式下出现。
+- Claude Code 升级后复查（第二条能发现 `CLAUDE_CODE_DISABLE_WORKFLOWS` 改名后 Workflow 悄悄回来）：
 
   ```sh
-  cc-probe --via cl --expect-absent Artifact --expect-absent 'anthropic-skills:*' \
+  cc-probe --via cl --interactive --env NO_PROXY=127.0.0.1,localhost \
+    --expect-absent Artifact --expect-absent 'anthropic-skills:*' \
     --expect-absent Workflow --expect-absent ScheduleWakeup \
-    --expect-absent ReportFindings --expect-absent ListAgents
+    --expect-absent ReportFindings --expect-absent SendFeedback \
+    --expect-present ListAgents --expect-present AskUserQuestion
+  cc-probe --via claude --interactive --env NO_PROXY=127.0.0.1,localhost \
+    --expect-absent Artifact --expect-absent Workflow --expect-absent ReportFindings \
+    --expect-absent claude-in-chrome --expect-present ScheduleWakeup --expect-present ListAgents
   ```
-
-  交互模式加 `--interactive`，可以再检查 `--expect-absent SendFeedback --expect-present AskUserQuestion`。
