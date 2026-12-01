@@ -6,7 +6,8 @@
 
 - 记录：2026-12-01（实现 [claude 默认精简 + bypass](plans/2026-11-20-claude-lean-by-default.md) 时实测，Claude Code 2.1.332）
 - 共享 settings 的 `defaultMode` 改成 `bypassPermissions` 以后，每台机器第一次启动 claude（直接运行、`cl`、herdr 新开或恢复都算）会弹 “Make auto mode your default permission mode?”，光标默认在 “Yes, set auto mode as my default permission mode”。`defaultMode` 是 auto 时不弹（对照实测）。
-- 风险：herdr 把停在这个对话框的 agent 报告成 `idle`，`herdr agent prompt` 不会拦，它发出的 Enter 会选中 Yes。推测 Yes 会把 `defaultMode: "auto"` 写回共享 settings，让所有机器退回 auto（没有实测，不能测）。无人值守的 herdr 会话也会一直停在对话框上。
+- 风险：herdr 把停在这个对话框的 agent 报告成 `idle`，`herdr agent prompt` 不会拦，它发出的 Enter 会选中 Yes。2.1.332 源码里，选 Yes 会把 `permissions.defaultMode: "auto"` 写进 user settings，也就是共享 settings，所有机器一起退回 auto。无人值守的 herdr 会话也会一直停在对话框上。
+- 弹出条件（2.1.332 源码）：本机 `~/.claude.json` 没有 `hasSeenAutoDefaultNudge`，user settings 的 `defaultMode` 不是 auto，并且 project、local、`--settings`、managed 这几层都没有设置 `defaultMode`。所以共享 settings 里没有能关掉它的开关，只能每台机器各处理一次。
 - 已处理的机器：mac mini（hostname `Genji`）。选 “No, keep bypass permissions” 只在那台机器的 `~/.claude.json` 写 `hasSeenAutoDefaultNudge: true`，共享 settings 不变，之后启动不再弹。
 - 处理方向：共享 settings 经 iCloud 同步后其他机器立刻受影响，和是否拉取 dotfiles 无关。在每台其他机器上先手动启动一次 claude 选 No（或在那台机器的 `~/.claude.json` 里加 `"hasSeenAutoDefaultNudge": true`），再让 herdr 派发任务。全部机器处理完就删掉这一条。
 

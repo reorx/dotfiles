@@ -98,7 +98,7 @@ herdr 新开和恢复 claude 时不经过 `cl`，`cl` 的精简全部不生效�
 - 其他机器第一次启动 claude 时的 auto 模式对话框，要在每台机器上手动选一次 No（已登记 known-issues）。
 - herdr 恢复会话丢掉 `cl` 和 `fable` 自带的设置（已登记 known-issues）。
 - 2 个现在处于 auto 模式的会话，下次 herdr 重启后仍是 auto，要手动切换。一次性的事，不进 known-issues。
-- PRD 里两句和实测不符（「生效时机」里已恢复成 auto 的会话、「不做的事」里 fable 的模型），按规矩没改 PRD，留给用户决定措辞。
+- PRD 里两句和实测不符（「生效时机」里已恢复成 auto 的会话、「不做的事」里 fable 的模型），已由派发本任务的会话按实测更正。
 - 桌面版、网页版的 code review 因 deny ReportFindings 改为纯文本结果，仍是推测，没有实测。
 
 ## 相关文档

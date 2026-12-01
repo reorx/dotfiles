@@ -66,7 +66,7 @@ herdr 启动 claude 时用的命令名是写死的，配置里也没有附加启
 - **Artifact、Workflow 的开关**：只对改动之后新开的 shell 生效，包括新开的 herdr pane、新的终端窗口，以及 herdr 重启后恢复时新建的 pane。改动之前就开着的 pane 里再运行 `claude`，仍是旧行为，要开新 pane 或重新加载 shell 配置。
 - **bypass、ReportFindings 和同步 skill 的关闭**：写进共享用户设置后，之后新启动或恢复的会话立即生效，不用重开 shell。已经同步到本机的 skill 会在下一次启动 claude 时被移进回收区，过一段时间自动删除。
 - **ListAgents 回到 `cl`**：改动后新启动的 `cl` 会话就有。
-- **已经在运行的会话**不受影响。现在那些被恢复成 auto 模式的会话，要等下次 herdr 重启再恢复时，或者手动退出后重新 resume，才会变成 bypass。
+- **已经在运行的会话**不受影响。现在已经处于 auto 模式的会话，以后再被恢复仍是 auto（恢复时沿用会话里记下的模式，只有原来是 bypass 时才取默认设置）。要在会话里按 shift+tab 切到 bypass，或者退出后用 `clr <会话>` 重开。
 
 #### 其他机器
 
@@ -78,7 +78,7 @@ herdr 启动 claude 时用的命令名是写死的，配置里也没有附加启
 - herdr 启动和恢复的会话不去掉 ScheduleWakeup（约 1.6k）。它没有环境变量可关，写进共享设置又会让 `with-loop` 失效；而且模型在 herdr 启动的会话里会自己用它来等待长任务。
 - 不关闭跨会话消息，也不改接收消息的规则（默认按双方权限模式决定是否要批准）。
 - 不保留同步 skill 的单次重开。
-- herdr 恢复会话时丢掉 `cl` 和 `fable` 自带参数的问题，这次只解决 bypass 和上述几项。其余几项照旧会丢：ScheduleWakeup 的关闭，`cl` 用来给 `cln` 记录会话的退出记录，`fable` 的模型和 effort（后者是推测，尚未验证）。
+- herdr 恢复会话时丢掉 `cl` 和 `fable` 自带参数的问题，这次只解决 bypass 和上述几项。其余几项照旧会丢：ScheduleWakeup 的关闭，`cl` 用来给 `cln` 记录会话的退出记录，`fable` 的 effort（模型会保留）。
 - 不接管 `claude` 这个命令名，不写 herdr 专用的启动脚本，不自己向 herdr 上报恢复命令。
 - 不让 IDE 插件、桌面 app 里的 claude 去掉 Artifact 和 Workflow。
 - 不改 herdr skill 里写的启动参数。它带的 `--dangerously-skip-permissions` 以后是多余的，但不影响结果。
