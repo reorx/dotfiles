@@ -129,7 +129,7 @@ echo '{"cwd":"/tmp","model":{"display_name":"Opus 5.5"},"context_window":{"used_
 | 配置 | `~/.codex/config.toml`：`features` 的 `tui_extensions_statusline`、`tui.status_line_provider`、`mcp_servers.claude-style-statusline` | `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` |
 | 范围 | 经 iCloud 同步到其他机器（其他机器未实测） | 只在本机 |
 | 模型 | 模型名后附推理档位，例如 `GPT-6.2-Sol (high)` | |
-| 缓存组 | `cache hit N%, 30m00s since last reply`，读不到最近一次请求的命中率时标 `overall` | 只有命中率 `cache hit N%` |
+| 缓存组 | `cache hit N%, 30m00s since last`，读不到最近一次请求的命中率时标 `overall` | 只有命中率 `cache hit N%` |
 | 其他差异 | 没有输出风格 | 没有输出风格；轮次时长是推算值；只在状态变化时刷新，空闲时时间不走 |
 
 两个 CLI 的 `/statusline` 都是内置命令，**不能在后面写任务描述**：Codex 把文字当成状态栏项目名并报错；AGY 会把整段文字存成状态栏命令，交给 `sh` 执行。
@@ -140,7 +140,7 @@ echo '{"cwd":"/tmp","model":{"display_name":"Opus 5.5"},"context_window":{"used_
 
 有缓存过期时间时，显示距过期的剩余时间。拿不到过期时间时，改用正计时，并标明起点。已知缓存写入时间，可以显示距写入经过了多久。只有消息时间时，就显示距最近一条助手消息发完经过了多久。
 
-Codex 的 `30m00s since last reply` 表示最近一条助手消息在 30 分钟前发完。每条新助手消息发完后重新计时。这个时间可作为续聊时机的参考，缓存是否仍可命中由下一次请求确认。
+Codex 的 `30m00s since last` 表示最近一条助手消息在 30 分钟前发完。每条新助手消息发完后重新计时。这个时间可作为续聊时机的参考，缓存是否仍可命中由下一次请求确认。
 
 ## 已知问题
 
