@@ -11,6 +11,12 @@
 - 已处理的机器：mac mini（hostname `Genji`）。选 “No, keep bypass permissions” 只在那台机器的 `~/.claude.json` 写 `hasSeenAutoDefaultNudge: true`，共享 settings 不变，之后启动不再弹。
 - 处理方向：共享 settings 经 iCloud 同步后其他机器立刻受影响，和是否拉取 dotfiles 无关。在每台其他机器上先手动启动一次 claude 选 No（或在那台机器的 `~/.claude.json` 里加 `"hasSeenAutoDefaultNudge": true`），再让 herdr 派发任务。全部机器处理完就删掉这一条。
 
+## claude：status line 在 `/compact` 之后把空闲会话显示成 `running`
+
+- 记录：2026-12-03（整理 [status line 现状](../status%20line.md) 时用实际 transcript 复现）
+- `/compact` 写进 transcript 的命令记录和 `<local-command-stdout>` 是没有 `isMeta` 的 `user` 条目，`statusline-command.sh` 的轮次计时把它们当成新提问。会话空闲时一直显示 `running` 加增长的时间，容易误判成还在干活。
+- 处理方向：计时解析里跳过本地命令的条目，先在 `test_statusline_line.py` 里加复现用例。实测 `/compact` 的记录以 `<command-name>` 开头、输出以 `<local-command-stdout>` 开头；会真正发起一轮的 skill 命令（`/herdr`）以 `<command-message>` 开头，不能一起跳过。
+
 ## claude：herdr 恢复会话一律运行裸的 `claude --resume <id>`，`cl` 和 `fable` 自带的设置会丢
 
 - 记录：2026-12-01（[claude 默认精简 + bypass](plans/2026-11-20-claude-lean-by-default.md)，用独立 herdr session 实测重启恢复）
