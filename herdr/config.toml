@@ -32,6 +32,8 @@ sidebar.spaces.rows = [["state_icon", "workspace", "git_status"]]
 sidebar.agents.rows = [["state_icon", "workspace", "tab"]]
 # Claude Code labels use the theme's orange (peach); status icons keep their colors.
 sidebar.agents.rows_by_agent.claude = [["state_icon", { token = "workspace", fg = "#fab387" }, { token = "tab", fg = "#fab387" }]]
+# Antigravity CLI (canonical agent id "agy") labels use the theme's blue.
+sidebar.agents.rows_by_agent.agy = [["state_icon", { token = "workspace", fg = "#89b4fa" }, { token = "tab", fg = "#89b4fa" }]]
 accent = "#ec4899"
 
 agent_panel_sort = "spaces"
