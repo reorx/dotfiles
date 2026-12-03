@@ -119,6 +119,22 @@ echo '{"cwd":"/tmp","model":{"display_name":"Opus 5.5"},"context_window":{"used_
   | zsh -f ~/.claude/statusline-command.sh
 ```
 
+## Codex 和 AGY 的对应实现
+
+2026-12-03 两个 agent 参照本文档各做了一份，本机用真实会话看过两行都能显示。上文描述的仍然只是 Claude Code；改了布局、颜色或规则后，这两份不会自动跟着变。
+
+| | Codex CLI（0.173.0） | Antigravity CLI（1.5.23） |
+|---|---|---|
+| 脚本 | `~/Library/Mobile Documents/com~apple~CloudDocs/_codex/statusline.py`，作为常驻 MCP server 运行 | `~/.gemini/antigravity-cli/statusline.sh` |
+| 配置 | `~/.codex/config.toml`：`features` 的 `tui_extensions_statusline`、`tui.status_line_provider`、`mcp_servers.claude-style-statusline` | `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` |
+| 范围 | 经 iCloud 同步到其他机器（其他机器未实测） | 只在本机 |
+| 缓存组 | 只有命中率 `cache hit N%`，读不到最近一次请求时标 `overall` | 只有命中率 `cache hit N%` |
+| 其他差异 | 没有输出风格 | 没有输出风格；轮次时长是推算值；只在状态变化时刷新，空闲时时间不走 |
+
+两个 CLI 的 `/statusline` 都是内置命令，**不能在后面写任务描述**：Codex 把文字当成状态栏项目名并报错；AGY 会把整段文字存成状态栏命令，交给 `sh` 执行。
+
+行为测试目前只在 gitignore 的 `tmp/2026-12-03-statusline/{codex,agy}/` 里。
+
 ## 已知问题
 
 **`/compact` 之后空闲的会话仍显示 `running`，时间一直增长。** `/compact` 写进 transcript 的命令记录和命令输出是普通的 `user` 条目（没有 `isMeta`），脚本把它们当成了新提问。上面第一个样例就是这种情况：用样例对应的 transcript 复现过，计时起点是 `<local-command-stdout>Compacted…` 那一条。
