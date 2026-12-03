@@ -340,9 +340,14 @@ function fable() {
     CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 \
         cl --model fable --effort high $@
 }
+## gpt
 function co() {
     codex --yolo $@
 }
 function astra() {
     codex --yolo -p astra --no-daemon $@
+}
+## antigravity
+function ag() {
+    agy --dangerously-skip-permissions $@
 }
