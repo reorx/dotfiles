@@ -29,7 +29,7 @@
 固定输出两行（路径和分支名为示意）：
 
 ```
-~/Code/myproject/docs feature-branch Opus 5.5 0% · running 1h04m
+~/Code/myproject/docs feature-branch Opus 5.5 (high) 0% · running 1h04m
 cache ○ cold · quota left 5h --, 7d 16% ↻3d19h
 ```
 
@@ -39,15 +39,16 @@ cache ○ cold · quota left 5h --, 7d 16% ↻3d19h
 cache ● 1h 38m, hit 91% · quota left 5h 62%, 7d 3% ↻3d01h
 ```
 
-分隔规则：`·` 分隔两组内容，组内用 `, `。第一行的路径、分支、模型、上下文之间只用空格。
+分隔规则：`·` 分隔两组内容，组内用 `, `。第一行的路径、分支、模型、推理档位、上下文之间只用空格。
 
-## 第一行：路径、分支、模型、上下文、轮次计时
+## 第一行：路径、分支、模型、推理档位、上下文、轮次计时
 
 | 段 | 含义 | 来源 | 显示规则 | 颜色 |
 |---|---|---|---|---|
 | `~/Code/myproject/docs` | 当前目录 | stdin `cwd` | 完整路径，`$HOME` 缩写为 `~` | 青 |
 | `feature-branch` | git 分支 | 向上找最近的 `.git`，直接读 `HEAD` 文件 | 支持 worktree；detached HEAD 或不在仓库里时不显示 | 品红 |
 | `Opus 5.5` | 模型 | `model.display_name` | | 暗淡 |
+| `(high)` | 推理档位（effort） | `effort.level`：`low`、`medium`、`high`、`xhigh`、`max` | 紧跟模型名；当前模型不支持 effort 时没有这个字段，不显示 | 暗淡 |
 | `(Explanatory)` | 输出风格 | `output_style.name` | 仅非 `default` 时显示 | 暗蓝 |
 | `0%` | 上下文**已用**百分比 | `context_window.used_percentage` | 缺字段时不显示 | 黄 |
 | `running 1h04m` / `last 45s` | 轮次计时 | 解析 `transcript_path` | 见下 | 标签暗淡，时长灰 |
@@ -105,7 +106,7 @@ cache ● 1h 38m, hit 91% · quota left 5h 62%, 7d 3% ↻3d01h
 
 ## 验证
 
-在共享目录里执行（2026-12-03 实跑 40 + 14 个用例全部通过）：
+在共享目录里执行（2026-12-03 实跑 43 + 14 个用例全部通过）：
 
 ```sh
 python3 test_statusline_line.py
@@ -115,7 +116,7 @@ python3 test_statusline_cache.py
 手动渲染一次：
 
 ```sh
-echo '{"cwd":"/tmp","model":{"display_name":"Opus 5.5"},"context_window":{"used_percentage":22}}' \
+echo '{"cwd":"/tmp","model":{"display_name":"Opus 5.5"},"effort":{"level":"high"},"context_window":{"used_percentage":22}}' \
   | zsh -f ~/.claude/statusline-command.sh
 ```
 
