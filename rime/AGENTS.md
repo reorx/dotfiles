@@ -31,7 +31,8 @@ Rime 读三层，从高到低：
 
 - 只改 `*.custom.yaml` 里的 `patch:`，不要直接改雾凇的 `*.schema.yaml` 或 `squirrel.yaml`，否则以后替换雾凇文件时这些改动会被覆盖。
 - 新增一个 custom 文件的步骤：放进本目录，再 `ln -s "$PWD/<name>.custom.yaml" ~/Library/Rime/`。
-- 改完要重新部署才生效：执行 `"/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel" --reload`，或在菜单栏里点「重新部署」。之后检查 `~/Library/Rime/build/<name>.yaml` 里有没有出现改动，以此确认部署成功。词库很大（`rime_ice.table.bin` 约 60MB），部署要等十几秒。
+- 改完要运行 `rime/deploy.sh` 重新部署才生效。它会执行 `Squirrel --reload`，并等 `user.yaml` 里的 `var/last_build_time` 变化，以此确认部署完成。加 `--restart` 会先退出再启动 Squirrel 进程，然后部署。部署完成后再看 `~/Library/Rime/build/<name>.yaml`，确认改动编译进去了。
+- 部署只会重建 Rime 的会话，已经处于英文（ascii）状态的输入框不一定会马上变回中文。验证按 App 设置的选项时，要先切到别的 App 再切回来。
 - `patch` 写 `app_options/<bundle id>:` 时会替换这个 App 的整组选项，不会和原有选项合并。查 App 的 bundle id：`osascript -e 'id of app "iTerm"'`。
 - 雾凇自带的 `squirrel.yaml` 把 `app_options` 全部注释掉了，所以它会盖掉 SharedSupport 里的默认值（默认值让 iTerm2、MacVim、Spotlight、Alfred 等打开时是英文）。如果删掉或替换了这份文件，那些默认值就会重新生效。iTerm2 已经在 `squirrel.custom.yaml` 里显式设了 `ascii_mode: false`。
 - 本机找不到 Squirrel 的日志文件（`$TMPDIR` 和 `/tmp` 下都没有），所以判断部署是否成功只能看 `build/` 里的内容。
