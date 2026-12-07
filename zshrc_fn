@@ -351,3 +351,6 @@ function astra() {
 function ag() {
     agy --dangerously-skip-permissions $@
 }
+function neon() {
+    ag --model gemini-4-neon-high
+}

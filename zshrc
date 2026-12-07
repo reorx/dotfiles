@@ -203,6 +203,14 @@ export EDITOR=nvim
 # mosh
 export MOSH_PREDICTION_DISPLAY=always
 
+# pi only emits OSC 52 when it sees SSH_CONNECTION/MOSH_CONNECTION, but panes
+# of a herdr server (started by launchd) never inherit them even when the herdr
+# client is attached over ssh/mosh, so pi's copy only reached this machine's
+# clipboard. Force OSC 52; herdr forwards it to the attached client's terminal.
+if [ -n "$HERDR_ENV" ]; then
+    export PI_CLIPBOARD_OSC52=1
+fi
+
 # httpstat
 export HTTPSTAT_SHOW_BODY=false
 export HTTPSTAT_SHOW_IP=true
@@ -396,6 +404,9 @@ export COLIMA_HOME="$HOME/.config/colima"
 
 # rust
 export PATH="$HOME/.cargo/bin:$PATH"
+
+# pi
+export PATH="$HOME/.pi/agent/bin:$PATH"
 
 
 ####################
