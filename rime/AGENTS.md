@@ -17,7 +17,7 @@ Rime 读三层，从高到低：
 | `default.custom.yaml` | 软链接到本目录 | 方案选单标题、`[ ] { }` 标点改成「」【】、Shift 切换中英（左 Shift 不做事，右 Shift 上屏并切换） |
 | `rime_ice.custom.yaml` | 软链接到本目录 | 降低英文词条权重（`melt_eng/initial_quality`），每次部署都把 `ascii_mode` 重置为中文 |
 | `squirrel.custom.yaml` | 软链接到本目录 | 候选框样式、配色方案（`reorx`、`macos_light`、`macos_dark`）、按 App 设置的选项（`app_options`） |
-| `quickadd.dict.yaml` | **不是软链接**，那边有一份内容不同的独立文件 | 自己加词的词库，由用户目录里的 `rime_ice.dict.yaml` 通过 `import_tables` 引入 |
+| `quickadd.dict.yaml` | 软链接到本目录 | 自己加词的词库，由用户目录里的 `rime_ice.dict.yaml` 通过 `import_tables` 引入；加词后重新部署 |
 | `gen_emoji_symbols.py` | 不在 | 生成 `en_dicts/en_emoji.dict.yaml`（用法见文件第一行），依赖 `oyaml`。数据源是 unicode-emoji-json 的 `data-by-emoji.json`，本机目前没有这个仓库，要用时先 clone |
 
 以下是直接在用户目录里改的、没进仓库的地方，改词库前要知道：
