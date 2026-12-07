@@ -5,8 +5,10 @@ patch:
   style/candidate_list_layout: linear
   # may be useful someday: https://github.com/rime/squirrel/issues/584
   # app options，bundle id 可用 `osascript -e 'id of app "iTerm"'` 查询
+  # 显式写 false：Squirrel 自带的 SharedSupport/squirrel.yaml 给 iTerm2 设了 ascii_mode: true，
+  # 用户目录的 squirrel.yaml（雾凇提供）一旦被删或换掉，就会回落到那份默认值
   app_options/com.googlecode.iterm2:
-    ascii_mode: true   # 切到 iTerm2 时默认英文（西文）状态
+    ascii_mode: false  # 切到 iTerm2 时保持中文状态
     #no_inline: true   # 不使用行内预编辑
   # color schemes preview: https://github.com/NavisLab/rime-pifu
   preset_color_schemes/reorx:
