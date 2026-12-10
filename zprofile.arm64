@@ -1,8 +1,11 @@
 eval "$(/opt/homebrew/bin/brew shellenv)"
-eval "$(pyenv init --path)"
+command -v pyenv >/dev/null && eval "$(pyenv init --path)"
 
 # Added by Obsidian
 export PATH="$PATH:/Applications/Obsidian.app/Contents/MacOS"
 
 # Vibench
 export PATH="$HOME/.vibench/bin:$PATH"
+
+# machine-specific login settings, not tracked
+[ -f "$HOME/.zprofile_local" ] && source "$HOME/.zprofile_local"

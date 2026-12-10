@@ -237,8 +237,8 @@ if [ -e $HOME/.pythonrc.py ]; then
 fi
 
 # Obsidian
-export OBSIDIAN_VAULT_PATH="/Users/reorx/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian-Base"
-export OBSIDIAN_BACKUP_DIR="/Users/reorx/Library/CloudStorage/OneDrive-Personal/Backups/Obsidian"
+export OBSIDIAN_VAULT_PATH="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian-Base"
+export OBSIDIAN_BACKUP_DIR="$HOME/Library/CloudStorage/OneDrive-Personal/Backups/Obsidian"
 
 
 ###########
@@ -268,7 +268,7 @@ alias zj=zellij
 #################
 
 # Load z
-eval "$(zoxide init zsh)"
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
 
 # fzf
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
@@ -300,7 +300,7 @@ fi
 # see: zshrc_nvm
 
 # mise
-eval "$(/Users/reorx/.local/bin/mise activate zsh)"
+(( $+commands[mise] )) && eval "$(mise activate zsh)"
 
 # Show active mise tool versions (node, python, ...) on the right side of the
 # prompt. Parses $PATH instead of running `mise current` (~40ms/prompt): mise
@@ -325,7 +325,7 @@ autoload -Uz add-zsh-hook
 add-zsh-hook precmd _mise_prompt_versions
 
 # pnpm
-export PNPM_HOME="/Users/reorx/Library/pnpm"
+export PNPM_HOME="$HOME/Library/pnpm"
 case ":$PATH:" in
   *":$PNPM_HOME:"*) ;;
   *) export PATH="$PNPM_HOME:$PATH" ;;
@@ -341,13 +341,13 @@ export PATH="$PATH:~/.bun/bin"
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 # bun completions
-[ -s "/Users/reorx/.bun/_bun" ] && source "/Users/reorx/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
 # worktrunk
 if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
 
 # atuin
-. "$HOME/.atuin/bin/env"
+[ -f "$HOME/.atuin/bin/env" ] && . "$HOME/.atuin/bin/env"
 # use fzf as the frontend of atuin
 # copy from: https://news.ycombinator.com/item?id=35256206
 atuin-setup() {
@@ -360,7 +360,7 @@ atuin-setup() {
     # automatically when the atuin binary is newer than the cache file (i.e.
     # after an atuin upgrade); delete the cache file to force a refresh.
     local atuin_init_cache="$HOME/.cache/atuin-init.zsh"
-    if [[ ! -s $atuin_init_cache || $HOME/.atuin/bin/atuin -nt $atuin_init_cache ]]; then
+    if [[ ! -s $atuin_init_cache || $commands[atuin] -nt $atuin_init_cache ]]; then
         mkdir -p "$HOME/.cache"
         atuin init zsh > "$atuin_init_cache"
     fi
@@ -394,7 +394,7 @@ atuin-setup() {
     zle -N fzf-atuin-history-widget
     bindkey '^R' fzf-atuin-history-widget
 }
-atuin-setup
+(( $+commands[atuin] )) && atuin-setup
 
 # postgres
 export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
