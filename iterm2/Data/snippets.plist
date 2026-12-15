@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>snippets</key>
+	<array>
+		<dict>
+			<key>escaping</key>
+			<integer>2</integer>
+			<key>guid</key>
+			<string>6007A4B7-D4D6-4740-A6A7-8BE6DB55EE18</string>
+			<key>tags</key>
+			<array/>
+			<key>title</key>
+			<string>this is the great iTerm2 project, i'm t…</string>
+			<key>value</key>
+			<string>this is the great iTerm2 project, i'm trying to add a new feature for it, see @.architecture.md to have a basic understanding of the project</string>
+			<key>version</key>
+			<integer>2</integer>
+		</dict>
+	</array>
+</dict>
+</plist>

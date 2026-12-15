@@ -40,13 +40,13 @@ packages:
       - swiftui-expert-skill
 
   ## Frontend skills
-  - repo: https://github.com/pbakaus/impeccable
-    # upstream restructured: compiled skill now lives in per-harness dirs
-    # (.claude/skills, .agents/skills, ...); "source" dir no longer exists
-    skills_dir: .claude/skills
-    agents:
-      includes:
-        - standard
+  #- repo: https://github.com/pbakaus/impeccable
+  #  # upstream restructured: compiled skill now lives in per-harness dirs
+  #  # (.claude/skills, .agents/skills, ...); "source" dir no longer exists
+  #  skills_dir: .claude/skills
+  #  agents:
+  #    includes:
+  #      - standard
   #- repo: https://github.com/shadcn/improve
   #- repo: https://github.com/ibelick/ui-skills
   #  skills:
